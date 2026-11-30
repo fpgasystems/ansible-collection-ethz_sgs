@@ -2,3 +2,4 @@
 
 - name: Reboot
   ansible.builtin.reboot:
+  when: cuda_reboot | bool

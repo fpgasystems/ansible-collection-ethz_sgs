@@ -1,10 +1,18 @@
 ---
 
-# 1 Ensure linux-headers and linux dev packages are installed for the exact kernel $(uname -r)
+# 1 Ensure linux-headers and linux dev packages are installed
 # 2 Setup cuda keyring package
-# 3 Install pinning repo
-# 4 Install open or proprietary drivers
-# 5 Reboot
+# 3 Purge the installed driver if it is of another branch or flavor
+# 4 Install pinning package
+# 5 Install open or proprietary drivers
+# 6 Reboot
+
+- name: Validate driver variables
+  ansible.builtin.assert:
+    that:
+      - cuda_driver_version | string is match('^[0-9]+$')
+    fail_msg: "cuda_driver_version must be a major driver branch, e.g. '580'"
+    quiet: true
 
 - name: Ensure Linux headers and dev packages are present
   ansible.builtin.apt:
@@ -13,6 +21,8 @@
       - "linux-headers-generic"
       - "build-essential"
     state: present
+    update_cache: true
+    cache_valid_time: 3600
 
 - name: Check if cuda-keyring is installed
   ansible.builtin.package_facts:
@@ -49,48 +59,76 @@
         path: "/tmp/cuda-keyring_{{ cuda_driver_cuda_keyring_version }}_all.deb"
         state: absent
 
-- name: Install pinning repostory
+# Branches >= 590 ship unversioned packages (e.g. libnvidia-compute), older
+# branches ship branch-suffixed packages (e.g. libnvidia-compute-580). Packages
+# of a branch that is no longer pinned get upgraded to the newest branch by apt
+# and then clash with the files of the requested branch. Therefore the whole
+# driver is purged before switching branch or flavor.
+- name: List installed NVIDIA driver packages
+  # Prints "<package>=<version>" for every (partially) installed package built
+  # from a source package that the nvidia-driver-pinning-* packages pin.
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail;
+      dpkg-query -W -f='${db:Status-Abbrev}\t${source:Package}\t${Package}\t${Version}\n'
+      | awk -F'\t' '$1 !~ /^.n/ && $2 ~ /^({{ sources | join("|") }})$/ { print $3 "=" $4 }'
+    executable: /bin/bash
   vars:
-    desired_pinning_package: "nvidia-driver-pinning-{{ cuda_driver_version }}"
-  block:
-    - name: Purge conflicting NVIDIA pinning packages
-      ansible.builtin.apt:
-        name: "{{ item }}"
-        state: absent
-        purge: true
-      loop: "{{ ansible_facts.packages.keys()
-                | select('match', '^nvidia-driver-pinning-') | list }}"
-      when: item != desired_pinning_package
-      notify: Reboot
+    sources:
+      - "nvidia-graphics-drivers(-[0-9]+)?"
+      - "nvidia-kmod-open"
+      - "cuda-drivers"
+      - "nvidia-open"
+      - "nvidia-modprobe"
+      - "nvidia-persistenced"
+      - "nvidia-settings"
+      - "nvidia-xconfig"
+      - "libnvidia-nscq"
+      - "libnvsdm"
+      - "nvidia-fabricmanager"
+      - "nvidia-imex"
+      - "nvlink5"
+      - "fabricmanager"
+      - "imex"
+  register: cuda_driver_installed
+  changed_when: false
 
-    - name: Install desired NVIDIA driver pinning package
-      ansible.builtin.apt:
-        name: "{{ desired_pinning_package }}"
-        state: present
-        force: true
-      notify: Reboot
+- name: Determine whether the installed driver must be purged
+  ansible.builtin.set_fact:
+    cuda_driver_installed_packages: "{{ cuda_driver_installed.stdout_lines | map('regex_replace', '=.*$', '') | list }}"
+    cuda_driver_purge_needed: >-
+      {{ (cuda_driver_installed.stdout_lines
+          | reject('match', '^[^=]+=([0-9]+:)?' ~ cuda_driver_version ~ '[.]') | list | length > 0)
+         or (cuda_driver_installed.stdout_lines | select('match', unwanted_meta ~ '=') | list | length > 0) }}
+  vars:
+    unwanted_meta: "{{ 'nvidia-open' if cuda_driver_use_proprietary else 'cuda-drivers' }}"
 
-- name: Install driver
-  block:
-    - name: Remove other nvidia driver
-      ansible.builtin.apt:
-        name: "{{ 'nvidia-open' if cuda_driver_use_proprietary else 'cuda-drivers' }}"
-        state: absent
-      notify: Reboot
+- name: Purge NVIDIA driver of another branch or flavor
+  ansible.builtin.apt:
+    name: "{{ cuda_driver_installed_packages }}"
+    state: absent
+    purge: true
+    autoremove: true
+  when: cuda_driver_purge_needed | bool
+  notify: Reboot
 
-    - name: Install requested driver
-      ansible.builtin.apt:
-        name: "{% if cuda_driver_use_proprietary
-          %}cuda-drivers={{ cuda_driver_version }}.*{%
-            else
-          %}nvidia-open={{ cuda_driver_version }}.*{% endif %}"
-        state: present
-        allow_downgrade: true
-      notify: Reboot
+- name: Install NVIDIA driver pinning package
+  # Pinning packages conflict with each other, so apt replaces any other one
+  ansible.builtin.apt:
+    name: "nvidia-driver-pinning-{{ cuda_driver_version }}"
+    state: present
+  notify: Reboot
 
-    - name: Autoremove packages of other version
-      ansible.builtin.apt:
-        autoremove: true
+- name: Install requested driver
+  ansible.builtin.apt:
+    name: "{{ 'cuda-drivers' if cuda_driver_use_proprietary else 'nvidia-open' }}={{ cuda_driver_version }}.*"
+    state: present
+    allow_downgrade: true
+  notify: Reboot
+
+- name: Autoremove packages of other version
+  ansible.builtin.apt:
+    autoremove: true
 
 - name: Reboot first if the driver setup changed
   ansible.builtin.meta: flush_handlers

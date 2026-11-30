@@ -1,0 +1,28 @@
+---
+# Switches from driver 580 (proprietary: true) to 590 (proprietary: true).
+# Runs without a GPU: only the apt package state is tested, not the kernel module.
+role_name_check: 1  # role lives in a collection, skip the galaxy name check
+driver:
+  name: docker
+platforms:
+  - name: cuda-${MOLECULE_SCENARIO_NAME}
+    image: ubuntu:24.04
+    pre_build_image: false
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_ROLES_PATH: "${MOLECULE_PROJECT_DIRECTORY}/.."
+  playbooks:
+    prepare: ../resources/prepare.yml
+    converge: ../resources/converge.yml
+    verify: ../resources/verify.yml
+  inventory:
+    group_vars:
+      all:
+        cuda_reboot: false
+        from_driver_version: "580"
+        from_driver_use_proprietary: true
+        cuda_driver_version: "590"
+        cuda_driver_use_proprietary: true
+verifier:
+  name: ansible

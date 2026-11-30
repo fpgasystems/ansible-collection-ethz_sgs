@@ -1,0 +1,11 @@
+---
+# Installs the driver state we switch away from in converge.yml.
+- name: Prepare
+  hosts: all
+  tasks:
+    - name: Install initial driver
+      ansible.builtin.include_role:
+        name: cuda
+      vars:
+        cuda_driver_version: "{{ from_driver_version }}"
+        cuda_driver_use_proprietary: "{{ from_driver_use_proprietary }}"

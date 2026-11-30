@@ -1,0 +1,41 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  vars:
+    wanted_meta: "{{ 'cuda-drivers' if cuda_driver_use_proprietary else 'nvidia-open' }}"
+    unwanted_meta: "{{ 'nvidia-open' if cuda_driver_use_proprietary else 'cuda-drivers' }}"
+  tasks:
+    - name: Check for broken or half-installed packages
+      ansible.builtin.command: dpkg --audit
+      register: audit
+      changed_when: false
+
+    - name: List installed NVIDIA driver packages
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail;
+          dpkg-query -W -f='${db:Status-Abbrev}\t${source:Package}\t${Package}\t${Version}\n'
+          | awk -F'\t' '$1 !~ /^.n/ && $2 ~ /^(nvidia-graphics-drivers(-[0-9]+)?|nvidia-kmod-open|cuda-drivers|nvidia-open|nvidia-modprobe|nvidia-persistenced)$/ { print $3 "=" $4 }'
+        executable: /bin/bash
+      register: driver_pkgs
+      changed_when: false
+
+    - name: List installed pinning packages
+      ansible.builtin.shell:
+        cmd: dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 'nvidia-driver-pinning*' | awk '$1 == "ii" { print $2 }'
+      register: pin_pkgs
+      changed_when: false
+
+    - name: Assert only the requested driver is installed
+      ansible.builtin.assert:
+        that:
+          - audit.stdout == ""
+          - driver_pkgs.stdout_lines | select('match', wanted_meta ~ '=' ~ cuda_driver_version ~ '[.]') | list | length == 1
+          - driver_pkgs.stdout_lines | select('match', unwanted_meta ~ '=') | list | length == 0
+          - driver_pkgs.stdout_lines | reject('match', '^[^=]+=([0-9]+:)?' ~ cuda_driver_version ~ '[.]') | list | length == 0
+          - pin_pkgs.stdout_lines == ['nvidia-driver-pinning-' ~ cuda_driver_version]
+        fail_msg: |
+          dpkg --audit: {{ audit.stdout }}
+          pinning: {{ pin_pkgs.stdout_lines }}
+          driver packages: {{ driver_pkgs.stdout_lines }}

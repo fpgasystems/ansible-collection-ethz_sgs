@@ -7,3 +7,7 @@ cuda_driver_version: ""
 cuda_driver_use_proprietary: true
 
 cuda_driver_cuda_keyring_version: "1.1-1"
+
+# Reboot the host when the driver or toolkit setup changed. Disable for
+# containers (e.g. molecule tests).
+cuda_reboot: true

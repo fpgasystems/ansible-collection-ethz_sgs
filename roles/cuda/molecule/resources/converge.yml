@@ -1,0 +1,7 @@
+---
+- name: Converge
+  hosts: all
+  tasks:
+    - name: Switch to requested driver
+      ansible.builtin.include_role:
+        name: cuda

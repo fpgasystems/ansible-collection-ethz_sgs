@@ -4,6 +4,7 @@
 - name: Update initramfs
   ansible.builtin.command: update-initramfs -u
   changed_when: true
+  when: not cuda_in_container | bool
 
 - name: Reboot
   ansible.builtin.reboot:

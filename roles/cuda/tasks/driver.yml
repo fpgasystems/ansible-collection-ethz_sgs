@@ -5,7 +5,7 @@
 # 3 Purge the installed driver if it is of another branch or flavor
 # 4 Install pinning package
 # 5 Install open or proprietary drivers
-# 6 Reboot
+# 6 Configure kernel module options (reboot happens at the end of main.yml)
 
 - name: Validate driver variables
   ansible.builtin.assert:
@@ -23,6 +23,15 @@
     state: present
     update_cache: true
     cache_valid_time: 3600
+
+# DKMS builds the module for the running kernel; linux-headers-generic only
+# covers the newest generic kernel (not HWE or pinned kernels). Containers share
+# the host kernel, so there are no headers to install for it.
+- name: Ensure headers for the running kernel are present
+  ansible.builtin.apt:
+    name: "linux-headers-{{ ansible_facts['kernel'] }}"
+    state: present
+  when: not cuda_in_container | bool
 
 - name: Check if cuda-keyring is installed
   ansible.builtin.package_facts:
@@ -126,10 +135,6 @@
     allow_downgrade: true
   notify: Reboot
 
-- name: Autoremove packages of other version
-  ansible.builtin.apt:
-    autoremove: true
-
 - name: Configure GPU performance counter access
   ansible.builtin.copy:
     dest: /etc/modprobe.d/nvidia-profiling.conf
@@ -142,6 +147,3 @@
   notify:
     - Update initramfs
     - Reboot
-
-- name: Reboot first if the driver setup changed
-  ansible.builtin.meta: flush_handlers

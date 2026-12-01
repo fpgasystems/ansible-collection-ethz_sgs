@@ -1,68 +1,106 @@
 ---
 
+- name: Validate CUDA toolkit versions
+  ansible.builtin.assert:
+    that:
+      - item is string
+      - item is match('^[0-9]+\.[0-9]+$')
+    fail_msg: "cuda_versions entries must be quoted 'major.minor' strings, e.g. '12.8' (got {{ item }})"
+    quiet: true
+  loop: "{{ cuda_versions }}"
+
+- name: Detect whether the host is a container
+  ansible.builtin.set_fact:
+    cuda_in_container: >-
+      {{ ansible_facts['virtualization_type'] | default('') in ['docker', 'podman', 'container', 'lxc']
+         and ansible_facts['virtualization_role'] | default('') == 'guest' }}
+
 - name: Install driver
   ansible.builtin.include_tasks: driver.yml
 
-- name: Get Cuda versions ready for apt
-  ansible.builtin.set_fact:
-    cuda_apt_friendly_versions: "{{ cuda_versions | map('regex_replace', '\\.', '-') | list }}"
-
-- name: Check which cuda versions are installed
+- name: Check which CUDA toolkit and GDS versions are installed
   ansible.builtin.package_facts:
     manager: apt
 
-- name: Purge undefined CUDA versions
+- name: Determine CUDA package changes
+  ansible.builtin.set_fact:
+    cuda_wanted_versions: "{{ cuda_wanted }}"
+    cuda_toolkit_purge: "{{ toolkit_installed | difference(cuda_wanted) | map('regex_replace', '^', 'cuda-toolkit-') | list }}"
+    cuda_gds_purge: >-
+      {{ (gds_installed if not cuda_install_gds | bool else gds_installed | difference(cuda_wanted))
+         | map('regex_replace', '^', 'nvidia-gds-') | list }}
+  vars:
+    # apt package names use "12-8" where the toolkit version is "12.8"
+    cuda_wanted: "{{ cuda_versions | map('replace', '.', '-') | list }}"
+    toolkit_installed: "{{ ansible_facts.packages.keys()
+                           | select('match', '^cuda-toolkit-[0-9]+-[0-9]+$')
+                           | map('regex_replace', '^cuda-toolkit-', '') | list }}"
+    gds_installed: "{{ ansible_facts.packages.keys()
+                       | select('match', '^nvidia-gds-[0-9]+-[0-9]+$')
+                       | map('regex_replace', '^nvidia-gds-', '') | list }}"
+
+# GDS is purged first: nvidia-gds-X-Y keeps libraries of toolkit X.Y installed.
+# autoremove is needed because cuda-toolkit-X-Y and nvidia-gds-X-Y are meta
+# packages; without it /usr/local/cuda-X.Y and its components stay behind.
+- name: Purge unwanted nvidia-gds versions
   ansible.builtin.apt:
-    name: "cuda-toolkit-{{ item }}"
+    name: "{{ cuda_gds_purge }}"
     state: absent
     purge: true
-  loop: "{{ ansible_facts.packages.keys()
-            | select('match', '^cuda-toolkit-[0-9]+-[0-9]+$')
-            | map('regex_replace', '^cuda-toolkit-', '') | list }}"
-  when: item not in cuda_apt_friendly_versions
-  notify: Reboot
+    autoremove: true
+  when: cuda_gds_purge | length > 0
+  notify: Reboot  # removes the nvidia-fs kernel module
 
-- name: Install desired CUDA versions
+- name: Purge unwanted CUDA toolkit versions
   ansible.builtin.apt:
-    name: "cuda-toolkit-{{ item }}"
+    name: "{{ cuda_toolkit_purge }}"
+    state: absent
+    purge: true
+    autoremove: true
+  when: cuda_toolkit_purge | length > 0
+
+- name: Install desired CUDA toolkit versions
+  ansible.builtin.apt:
+    name: "{{ cuda_wanted_versions | map('regex_replace', '^', 'cuda-toolkit-') | list }}"
     state: present
-  loop: "{{ cuda_apt_friendly_versions }}"
-  notify: Reboot
-
-- name: Reboot first if the cuda toolkit setup changed
-  ansible.builtin.meta: flush_handlers
-
-- name: Purge undefined nvidia-gds versions
-  ansible.builtin.apt:
-    name: "nvidia-gds-{{ item }}"
-    state: absent
-    purge: true
-  loop: "{{ ansible_facts.packages.keys()
-            | select('match', '^nvidia-gds-[0-9]+-[0-9]+$') |
-            map('regex_replace', '^nvidia-gds-', '') | list }}"
-  when: item not in cuda_apt_friendly_versions
-  notify: Reboot
+  when: cuda_wanted_versions | length > 0
 
 - name: Install desired nvidia-gds versions
   ansible.builtin.apt:
-    name: "nvidia-gds-{{ item }}"
+    name: "{{ cuda_wanted_versions | map('regex_replace', '^', 'nvidia-gds-') | list }}"
     state: present
-  loop: "{{ cuda_apt_friendly_versions }}"
-  notify: Reboot
+  when:
+    - cuda_install_gds | bool
+    - cuda_wanted_versions | length > 0
+  notify: Reboot  # installs the nvidia-fs kernel module
 
 - name: Ensure CUDA modulefile directory exists
   ansible.builtin.file:
-    path: "/usr/share/modules/modulefiles/cuda/"
+    path: "{{ cuda_modulefiles_dir }}"
     state: directory
     mode: '0755'
 
-- name: Remove undesired CUDA modulefiles
-  ansible.builtin.debug:
-    msg: "TODO"
+- name: Find existing CUDA modulefiles
+  ansible.builtin.find:
+    paths: "{{ cuda_modulefiles_dir }}"
+    file_type: file
+  register: cuda_existing_modulefiles
+
+- name: Remove modulefiles of undesired CUDA versions
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ cuda_existing_modulefiles.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  when: item.path | basename not in cuda_versions
 
 - name: Generate CUDA modulefiles
   ansible.builtin.template:
     src: cuda.module.j2
-    dest: "/usr/share/modules/modulefiles/cuda/{{ item }}"
-    mode: '0755'
+    dest: "{{ cuda_modulefiles_dir }}/{{ item }}"
+    mode: '0644'
   loop: "{{ cuda_versions }}"
+
+- name: Reboot if the driver, kernel module or GDS setup changed
+  ansible.builtin.meta: flush_handlers

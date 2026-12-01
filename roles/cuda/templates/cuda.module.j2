@@ -1,6 +1,7 @@
 #%Module1.0
 ##
 ## CUDA toolkit {{ item }}
+## {{ ansible_managed }}
 ##
 
 proc ModulesHelp { } {
@@ -9,10 +10,11 @@ proc ModulesHelp { } {
 
 module-whatis "CUDA Toolkit {{ item }}"
 
+conflict cuda
+
 set root /usr/local/cuda-{{ item }}
 
 prepend-path PATH            $root/bin
 prepend-path LD_LIBRARY_PATH $root/lib64
 prepend-path MANPATH         $root/doc/man
 setenv CUDA_HOME             $root
-

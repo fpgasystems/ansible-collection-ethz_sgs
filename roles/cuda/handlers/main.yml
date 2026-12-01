@@ -1,5 +1,10 @@
 ---
 
+# Handlers run in definition order: initramfs must be rebuilt before rebooting.
+- name: Update initramfs
+  ansible.builtin.command: update-initramfs -u
+  changed_when: true
+
 - name: Reboot
   ansible.builtin.reboot:
   when: cuda_reboot | bool

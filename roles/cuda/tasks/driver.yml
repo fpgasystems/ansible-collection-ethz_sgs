@@ -130,5 +130,18 @@
   ansible.builtin.apt:
     autoremove: true
 
+- name: Configure GPU performance counter access
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/nvidia-profiling.conf
+    content: |
+      # Managed by Ansible (fpga_systems.ethz_sgs.cuda)
+      options nvidia NVreg_RestrictProfilingToAdminUsers={{ cuda_driver_restrict_profiling_to_admin | ternary(1, 0) }}
+    owner: root
+    group: root
+    mode: '0644'
+  notify:
+    - Update initramfs
+    - Reboot
+
 - name: Reboot first if the driver setup changed
   ansible.builtin.meta: flush_handlers

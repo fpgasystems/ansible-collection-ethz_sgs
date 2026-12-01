@@ -33,6 +33,11 @@ cuda_reboot: true
 ```
 Reboot the host when the driver or toolkit setup changed. Set to `false` for containers, e.g. the molecule tests.
 
+```yaml
+cuda_driver_restrict_profiling_to_admin: true
+```
+Whether access to the NVIDIA GPU performance counters (needed by Nsight Compute / Nsight Systems profiling) is restricted to admin users. Set to `false` to let all users on the host profile; otherwise non-root users get `ERR_NVGPUCTRPERM`. This sets the `NVreg_RestrictProfilingToAdminUsers` module option in `/etc/modprobe.d/nvidia-profiling.conf`. The driver has no group-based option, so it applies to every user on the host. Note: NVIDIA restricts this by default because of CVE-2018-6260, a side channel through which counters can reveal other users' GPU activity. Changing this value rebuilds the initramfs and reboots the host.
+
 Dependencies
 ------------
 

@@ -11,3 +11,5 @@ cuda_driver_cuda_keyring_version: "1.1-1"
 # Reboot the host when the driver or toolkit setup changed. Disable for
 # containers (e.g. molecule tests).
 cuda_reboot: true
+
+cuda_driver_restrict_profiling_to_admin: true

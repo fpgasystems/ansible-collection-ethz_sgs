@@ -21,3 +21,10 @@ cuda_driver_cuda_keyring_version: "1.1-1"
 cuda_reboot: true
 
 cuda_driver_restrict_profiling_to_admin: true
+
+# Allow unprivileged users to register device MMIO (e.g. FPGA BARs) with the GPU
+# via cudaHostRegister(..., cudaHostRegisterIoMemory). Sets the NVIDIA driver's
+# PeerMappingOverride registry key. This is node-wide, so only enable it on
+# nodes dedicated to FPGA/GPU P2P work (set in host_vars/group_vars).
+# Takes effect after the nvidia modules are reloaded (reboot).
+cuda_allow_peer_mapping: false

@@ -1,0 +1,51 @@
+---
+- name: Enable NVIDIA PeerMappingOverride
+  when: cuda_allow_peer_mapping | bool
+  block:
+    - name: Look for other NVreg_RegistryDwords settings
+      ansible.builtin.find:
+        paths:
+          - /etc/modprobe.d
+          - /usr/lib/modprobe.d
+        patterns: "*.conf"
+        excludes:
+          - nvidia-peermap.conf
+        contains: '^\s*options\s+nvidia\s+.*NVreg_RegistryDwords'
+      register: cuda_existing_registry_dwords
+
+    - name: Fail if NVreg_RegistryDwords is already set elsewhere
+      ansible.builtin.fail:
+        msg: |
+          cuda_allow_peer_mapping is true, but NVreg_RegistryDwords is already set in:
+          {% for f in cuda_existing_registry_dwords.files %}
+            - {{ f.path }}
+          {% endfor %}
+          The nvidia module only honours one NVreg_RegistryDwords value (the last one
+          modprobe reads), so a second file would silently override or be overridden
+          by PeerMappingOverride=1, and which one wins depends on file name order.
+          To fix: merge all registry keys into a single semicolon-separated
+          NVreg_RegistryDwords string, e.g. "PeerMappingOverride=1;OtherKey=1;",
+          and manage that in one place, or remove the other setting. Then re-run.
+      when: cuda_existing_registry_dwords.files | length > 0
+
+    - name: Write nvidia-peermap.conf
+      ansible.builtin.copy:
+        dest: /etc/modprobe.d/nvidia-peermap.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by Ansible (cuda role): allow unprivileged cudaHostRegisterIoMemory
+          options nvidia NVreg_RegistryDwords="PeerMappingOverride=1;"
+      notify:
+        - Update initramfs
+        - Reboot
+
+- name: Disable NVIDIA PeerMappingOverride
+  ansible.builtin.file:
+    path: /etc/modprobe.d/nvidia-peermap.conf
+    state: absent
+  when: not (cuda_allow_peer_mapping | bool)
+  notify:
+    - Update initramfs
+    - Reboot

@@ -102,5 +102,9 @@
     mode: '0644'
   loop: "{{ cuda_versions }}"
 
+- name: Configure NVIDIA peer mapping override
+  ansible.builtin.include_tasks:
+    file: peer_mapping.yml
+
 - name: Reboot if the driver, kernel module or GDS setup changed
   ansible.builtin.meta: flush_handlers

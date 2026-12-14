@@ -28,3 +28,8 @@ cuda_driver_restrict_profiling_to_admin: true
 # nodes dedicated to FPGA/GPU P2P work (set in host_vars/group_vars).
 # Takes effect after the nvidia modules are reloaded (reboot).
 cuda_allow_peer_mapping: false
+
+# Allow/Disallow GPU to migrate host memory
+# true  -> uvm_disable_sam_migration=0 (GPU migrates host memory)
+# false -> uvm_disable_sam_migration=1 (migration disabled, pages stay in host RAM)
+cuda_allow_uvm_sam_migration: false

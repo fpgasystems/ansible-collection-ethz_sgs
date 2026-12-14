@@ -1,0 +1,16 @@
+---
+
+# Allows/disallows the GPU to migrate host memory to gpu memory
+
+- name: Configure nvidia_uvm system-allocated memory (SAM) migration
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/nvidia-uvm-sam.conf
+    content: |
+      # Managed by Ansible
+      options nvidia_uvm uvm_disable_sam_migration={{ '0' if cuda_allow_uvm_sam_migration | bool else '1' }}
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Update initramfs
+    - Reboot

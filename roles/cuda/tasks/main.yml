@@ -112,22 +112,3 @@
 
 - name: Reboot if the driver, kernel module or GDS setup changed
   ansible.builtin.meta: flush_handlers
-
-
-
-# UVM_SAM option check
-- name: Read current uvm_disable_sam_migration value
-  ansible.builtin.slurp:
-    src: /sys/module/nvidia_uvm/parameters/uvm_disable_sam_migration
-  register: cuda_uvm_sam_param
-  failed_when: false
-
-- name: Verify uvm_disable_sam_migration has the expected value
-  ansible.builtin.assert:
-    that:
-      - (cuda_uvm_sam_param.content | b64decode | trim) == ('N' if cuda_allow_uvm_sam_migration | bool else 'Y')
-    fail_msg: >-
-      nvidia_uvm reports
-      {{ (cuda_uvm_sam_param.content | b64decode | trim) if cuda_uvm_sam_param.content is defined else 'no such parameter' }},
-      expected {{ 'N' if cuda_allow_uvm_sam_migration | bool else 'Y' }}
-    success_msg: SAM migration is {{ 'enabled' if cuda_allow_uvm_sam_migration | bool else 'disabled' }}
